@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web 3D Editor</title>
+    <title>Web 3D Editor with Keyframe Indicators</title>
     <style>
         body {
             margin: 0;
@@ -55,25 +55,46 @@
             font-size: 13px;
         }
 
-        button:hover {
-            background: #5a5a5a;
-        }
-
-        button.active {
-            background: #3498db;
-            border-color: #2980b9;
-        }
-
-        #delete-btn {
-            background: #c0392b;
-            margin-left: auto;
-        }
-
+        button:hover { background: #5a5a5a; }
+        button.active { background: #3498db; border-color: #2980b9; }
+        
+        #delete-btn { background: #c0392b; margin-left: auto; }
         #delete-btn:hover { background: #e74c3c; }
 
-        input[type="range"] {
+        /* Timeline Slider & Markers */
+        #timeline-wrapper {
+            position: relative;
             flex-grow: 1;
+            display: flex;
+            align-items: center;
+            height: 24px;
+        }
+
+        input[type="range"] {
+            width: 100%;
             cursor: pointer;
+            z-index: 2;
+            margin: 0;
+        }
+
+        #markers-container {
+            position: absolute;
+            left: 8px; /* Offset to account for slider thumb width */
+            right: 8px;
+            top: 50%;
+            height: 0;
+            pointer-events: none; /* Ensures clicks pass through to the slider */
+            z-index: 3;
+        }
+
+        .keyframe-marker {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background-color: #f39c12; /* Blender yellow/orange */
+            border: 1px solid #000;
+            transform: translate(-50%, -50%) rotate(45deg);
+            box-sizing: border-box;
         }
 
         #time-display {
@@ -93,7 +114,6 @@
 </head>
 <body>
 
-    <!-- Toolbar -->
     <div id="toolbar">
         <button id="add-cube">Add Cube</button>
         <button id="add-sphere">Add Sphere</button>
@@ -104,11 +124,16 @@
         <button id="delete-btn">Delete Selected</button>
     </div>
 
-    <!-- Animation Timeline -->
     <div id="timeline-container">
         <button id="play-pause">▶ Play</button>
         <button id="add-keyframe">⚲ Add Keyframe</button>
-        <input type="range" id="timeline" min="0" max="100" value="0">
+        
+        <!-- Wrapped timeline for marker overlay -->
+        <div id="timeline-wrapper">
+            <div id="markers-container"></div>
+            <input type="range" id="timeline" min="0" max="100" value="0">
+        </div>
+        
         <span id="time-display">Frame: 0</span>
     </div>
 
@@ -117,7 +142,7 @@
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
-        // --- 1. Basic Scene Setup ---
+        // --- 1. Scene Setup ---
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x282828);
 
@@ -129,13 +154,10 @@
         renderer.shadowMap.enabled = true;
         document.body.appendChild(renderer.domElement);
 
-        // Grid and Lights
         const grid = new THREE.GridHelper(20, 20, 0x444444, 0x333333);
         scene.add(grid);
-
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
         scene.add(ambientLight);
-
         const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
         dirLight.position.set(5, 10, 7);
         dirLight.castShadow = true;
@@ -145,22 +167,18 @@
         const orbitControls = new OrbitControls(camera, renderer.domElement);
         orbitControls.enableDamping = true;
         
-        // TransformControls provides the Move/Rotate/Scale gizmos
         const transformControl = new TransformControls(camera, renderer.domElement);
-        transformControl.addEventListener('dragging-changed', function (event) {
-            // Disable camera rotation while dragging an object
+        transformControl.addEventListener('dragging-changed', (event) => {
             orbitControls.enabled = !event.value;
         });
         scene.add(transformControl);
 
         const raycaster = new THREE.Raycaster();
         const mouse = new THREE.Vector2();
-        const interactableObjects = []; // Array of meshes we can click
+        const interactableObjects = []; 
         let selectedObject = null;
 
-        // Click to select
         window.addEventListener('pointerdown', (event) => {
-            // Don't select if clicking UI
             if (event.clientY < 50 || event.clientY > window.innerHeight - 60) return;
 
             mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
@@ -170,15 +188,15 @@
             const intersects = raycaster.intersectObjects(interactableObjects);
 
             if (intersects.length > 0) {
-                // If we didn't click the transform gizmo itself, attach it to the new object
                 if (transformControl.dragging) return; 
                 selectedObject = intersects[0].object;
                 transformControl.attach(selectedObject);
+                updateKeyframeMarkers(); // Update markers on selection
             } else {
-                // Clicked empty space
                 if (!transformControl.dragging) {
                     transformControl.detach();
                     selectedObject = null;
+                    updateKeyframeMarkers(); // Clear markers when deselecting
                 }
             }
         });
@@ -187,12 +205,10 @@
         const mat = new THREE.MeshStandardMaterial({ color: 0x88ccff, roughness: 0.3 });
 
         function addMesh(geometry) {
-            const mesh = new THREE.Mesh(geometry, mat.clone()); // Clone mat so we can change colors later if desired
+            const mesh = new THREE.Mesh(geometry, mat.clone());
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             mesh.position.y = 1;
-            
-            // Initialize empty keyframes array for this object
             mesh.userData.keyframes = []; 
             
             scene.add(mesh);
@@ -200,15 +216,11 @@
             
             selectedObject = mesh;
             transformControl.attach(mesh);
+            updateKeyframeMarkers();
         }
 
-        document.getElementById('add-cube').addEventListener('click', () => {
-            addMesh(new THREE.BoxGeometry(1, 1, 1));
-        });
-
-        document.getElementById('add-sphere').addEventListener('click', () => {
-            addMesh(new THREE.SphereGeometry(0.6, 32, 32));
-        });
+        document.getElementById('add-cube').addEventListener('click', () => addMesh(new THREE.BoxGeometry(1, 1, 1)));
+        document.getElementById('add-sphere').addEventListener('click', () => addMesh(new THREE.SphereGeometry(0.6, 32, 32)));
 
         document.getElementById('delete-btn').addEventListener('click', () => {
             if (selectedObject) {
@@ -216,6 +228,7 @@
                 scene.remove(selectedObject);
                 interactableObjects.splice(interactableObjects.indexOf(selectedObject), 1);
                 selectedObject = null;
+                updateKeyframeMarkers();
             }
         });
 
@@ -234,11 +247,30 @@
             });
         });
 
-        // --- 5. Animation Timeline Logic ---
+        // --- 5. Timeline & Keyframes ---
         const timeline = document.getElementById('timeline');
         const timeDisplay = document.getElementById('time-display');
+        const markersContainer = document.getElementById('markers-container');
         let isPlaying = false;
         let currentFrame = 0;
+
+        // Visual Marker Generator
+        function updateKeyframeMarkers() {
+            markersContainer.innerHTML = ''; // Clear old markers
+            if (!selectedObject || !selectedObject.userData.keyframes) return;
+
+            const maxFrames = 100;
+            selectedObject.userData.keyframes.forEach(kf => {
+                const marker = document.createElement('div');
+                marker.className = 'keyframe-marker';
+                
+                // Calculate percentage position across the timeline track
+                const percent = (kf.frame / maxFrames) * 100;
+                marker.style.left = `${percent}%`;
+                
+                markersContainer.appendChild(marker);
+            });
+        }
 
         document.getElementById('add-keyframe').addEventListener('click', () => {
             if (!selectedObject) return alert("Select an object first to add a keyframe.");
@@ -246,11 +278,9 @@
             const frame = parseInt(timeline.value);
             const keys = selectedObject.userData.keyframes;
             
-            // Remove existing keyframe at this time if it exists
             const existingIndex = keys.findIndex(k => k.frame === frame);
             if (existingIndex > -1) keys.splice(existingIndex, 1);
             
-            // Save current transforms
             keys.push({
                 frame: frame,
                 position: selectedObject.position.clone(),
@@ -258,21 +288,21 @@
                 scale: selectedObject.scale.clone()
             });
             
-            // Keep them sorted by time
             keys.sort((a, b) => a.frame - b.frame);
             
-            // Give visual feedback
+            // Visual feedback
             const btn = document.getElementById('add-keyframe');
             btn.style.background = '#27ae60';
             setTimeout(() => btn.style.background = '', 300);
+
+            // Re-render markers so the new one appears immediately
+            updateKeyframeMarkers();
         });
 
         document.getElementById('play-pause').addEventListener('click', (e) => {
             isPlaying = !isPlaying;
             e.target.innerText = isPlaying ? "⏸ Pause" : "▶ Play";
-            if(isPlaying && currentFrame >= 100) {
-                currentFrame = 0; // Loop back if at the end
-            }
+            if(isPlaying && currentFrame >= 100) currentFrame = 0;
         });
 
         timeline.addEventListener('input', (e) => {
@@ -281,13 +311,11 @@
             applyKeyframes(currentFrame);
         });
 
-        // Evaluates all objects and interpolates their transforms based on the current frame
         function applyKeyframes(frame) {
             interactableObjects.forEach(obj => {
                 const keys = obj.userData.keyframes;
                 if (!keys || keys.length === 0) return;
 
-                // Find exact match
                 const exact = keys.find(k => k.frame === frame);
                 if (exact) {
                     obj.position.copy(exact.position);
@@ -296,7 +324,6 @@
                     return;
                 }
 
-                // Find previous and next keyframes for interpolation
                 const prev = keys.slice().reverse().find(k => k.frame < frame);
                 const next = keys.find(k => k.frame > frame);
 
@@ -309,7 +336,6 @@
                     obj.quaternion.copy(next.quaternion);
                     obj.scale.copy(next.scale);
                 } else if (prev && next) {
-                    // Linear interpolation math
                     const t = (frame - prev.frame) / (next.frame - prev.frame);
                     obj.position.lerpVectors(prev.position, next.position, t);
                     obj.quaternion.slerpQuaternions(prev.quaternion, next.quaternion, t);
@@ -329,14 +355,13 @@
             requestAnimationFrame(animate);
 
             if (isPlaying) {
-                currentFrame += 0.5; // Playback speed
-                if (currentFrame > 100) currentFrame = 0; // Loop
+                currentFrame += 0.5; 
+                if (currentFrame > 100) currentFrame = 0; 
                 
                 timeline.value = Math.floor(currentFrame);
                 timeDisplay.innerText = `Frame: ${Math.floor(currentFrame)}`;
                 applyKeyframes(currentFrame);
                 
-                // Keep gizmo attached but visually correct during playback
                 if(selectedObject && transformControl.dragging === false) {
                    transformControl.updateMatrixWorld();
                 }
