@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web 3D Editor with Keyframe Indicators</title>
+    <title>Web 3D Editor</title>
     <style>
         body {
             margin: 0;
@@ -27,6 +27,7 @@
             box-sizing: border-box;
             border-bottom: 1px solid #1c1c1c;
             z-index: 10;
+            align-items: center;
         }
 
         /* Bottom Timeline */
@@ -45,7 +46,7 @@
             z-index: 10;
         }
 
-        button {
+        button, select {
             background: #4a4a4a;
             color: #eee;
             border: 1px solid #222;
@@ -55,11 +56,16 @@
             font-size: 13px;
         }
 
-        button:hover { background: #5a5a5a; }
+        button:hover, select:hover { background: #5a5a5a; }
         button.active { background: #3498db; border-color: #2980b9; }
         
-        #delete-btn { background: #c0392b; margin-left: auto; }
+        #export-btn { background: #27ae60; margin-left: auto; }
+        #export-btn:hover { background: #2ecc71; }
+
+        #delete-btn { background: #c0392b; }
         #delete-btn:hover { background: #e74c3c; }
+
+        .separator { width: 20px; border-left: 1px solid #555; height: 20px; margin: 0 5px; }
 
         /* Timeline Slider & Markers */
         #timeline-wrapper {
@@ -79,11 +85,11 @@
 
         #markers-container {
             position: absolute;
-            left: 8px; /* Offset to account for slider thumb width */
+            left: 8px; 
             right: 8px;
             top: 50%;
             height: 0;
-            pointer-events: none; /* Ensures clicks pass through to the slider */
+            pointer-events: none; 
             z-index: 3;
         }
 
@@ -91,16 +97,13 @@
             position: absolute;
             width: 8px;
             height: 8px;
-            background-color: #f39c12; /* Blender yellow/orange */
+            background-color: #f39c12; 
             border: 1px solid #000;
             transform: translate(-50%, -50%) rotate(45deg);
             box-sizing: border-box;
         }
 
-        #time-display {
-            font-family: monospace;
-            width: 70px;
-        }
+        #time-display { font-family: monospace; width: 70px; }
     </style>
 
     <script type="importmap">
@@ -115,25 +118,35 @@
 <body>
 
     <div id="toolbar">
-        <button id="add-cube">Add Cube</button>
-        <button id="add-sphere">Add Sphere</button>
-        <div style="width: 20px;"></div>
+        <!-- New Add Mesh Dropdown -->
+        <select id="mesh-selector">
+            <option value="cube">Cube</option>
+            <option value="sphere">Sphere</option>
+            <option value="cylinder">Cylinder</option>
+            <option value="cone">Cone</option>
+            <option value="torus">Torus</option>
+            <option value="plane">Plane</option>
+        </select>
+        <button id="add-mesh-btn">Add Mesh</button>
+
+        <div class="separator"></div>
+
         <button id="mode-translate" class="active">Move</button>
         <button id="mode-rotate">Rotate</button>
         <button id="mode-scale">Scale</button>
+
+        <!-- New Export Button -->
+        <button id="export-btn">⬇ Export GLB</button>
         <button id="delete-btn">Delete Selected</button>
     </div>
 
     <div id="timeline-container">
         <button id="play-pause">▶ Play</button>
         <button id="add-keyframe">⚲ Add Keyframe</button>
-        
-        <!-- Wrapped timeline for marker overlay -->
         <div id="timeline-wrapper">
             <div id="markers-container"></div>
             <input type="range" id="timeline" min="0" max="100" value="0">
         </div>
-        
         <span id="time-display">Frame: 0</span>
     </div>
 
@@ -141,6 +154,7 @@
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { TransformControls } from 'three/addons/controls/TransformControls.js';
+        import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'; // Added Exporter
 
         // --- 1. Scene Setup ---
         const scene = new THREE.Scene();
@@ -191,18 +205,19 @@
                 if (transformControl.dragging) return; 
                 selectedObject = intersects[0].object;
                 transformControl.attach(selectedObject);
-                updateKeyframeMarkers(); // Update markers on selection
+                updateKeyframeMarkers(); 
             } else {
                 if (!transformControl.dragging) {
                     transformControl.detach();
                     selectedObject = null;
-                    updateKeyframeMarkers(); // Clear markers when deselecting
+                    updateKeyframeMarkers(); 
                 }
             }
         });
 
         // --- 3. Object Management ---
-        const mat = new THREE.MeshStandardMaterial({ color: 0x88ccff, roughness: 0.3 });
+        // Added DoubleSide so planes don't disappear from behind
+        const mat = new THREE.MeshStandardMaterial({ color: 0x88ccff, roughness: 0.3, side: THREE.DoubleSide });
 
         function addMesh(geometry) {
             const mesh = new THREE.Mesh(geometry, mat.clone());
@@ -219,8 +234,47 @@
             updateKeyframeMarkers();
         }
 
-        document.getElementById('add-cube').addEventListener('click', () => addMesh(new THREE.BoxGeometry(1, 1, 1)));
-        document.getElementById('add-sphere').addEventListener('click', () => addMesh(new THREE.SphereGeometry(0.6, 32, 32)));
+        // New Dropdown Logic
+        document.getElementById('add-mesh-btn').addEventListener('click', () => {
+            const type = document.getElementById('mesh-selector').value;
+            let geo;
+            
+            switch(type) {
+                case 'cube': geo = new THREE.BoxGeometry(1, 1, 1); break;
+                case 'sphere': geo = new THREE.SphereGeometry(0.6, 32, 32); break;
+                case 'cylinder': geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 32); break;
+                case 'cone': geo = new THREE.ConeGeometry(0.5, 1, 32); break;
+                case 'torus': geo = new THREE.TorusGeometry(0.4, 0.15, 16, 50); break;
+                case 'plane': 
+                    geo = new THREE.PlaneGeometry(2, 2); 
+                    // Rotate the plane to lay flat by default
+                    geo.rotateX(-Math.PI / 2);
+                    break;
+            }
+            addMesh(geo);
+        });
+
+        // Export Logic
+        document.getElementById('export-btn').addEventListener('click', () => {
+            const exporter = new GLTFExporter();
+            exporter.parse(
+                interactableObjects, // Only export the objects we created
+                function ( glb ) {
+                    const blob = new Blob( [ glb ], { type: 'application/octet-stream' } );
+                    const url = URL.createObjectURL( blob );
+                    const link = document.createElement( 'a' );
+                    link.style.display = 'none';
+                    link.href = url;
+                    link.download = 'my_model.glb';
+                    document.body.appendChild( link );
+                    link.click();
+                    document.body.removeChild( link );
+                    URL.revokeObjectURL(url);
+                },
+                function ( error ) { console.error( 'Export failed:', error ); },
+                { binary: true } 
+            );
+        });
 
         document.getElementById('delete-btn').addEventListener('click', () => {
             if (selectedObject) {
@@ -254,20 +308,16 @@
         let isPlaying = false;
         let currentFrame = 0;
 
-        // Visual Marker Generator
         function updateKeyframeMarkers() {
-            markersContainer.innerHTML = ''; // Clear old markers
+            markersContainer.innerHTML = ''; 
             if (!selectedObject || !selectedObject.userData.keyframes) return;
 
             const maxFrames = 100;
             selectedObject.userData.keyframes.forEach(kf => {
                 const marker = document.createElement('div');
                 marker.className = 'keyframe-marker';
-                
-                // Calculate percentage position across the timeline track
                 const percent = (kf.frame / maxFrames) * 100;
                 marker.style.left = `${percent}%`;
-                
                 markersContainer.appendChild(marker);
             });
         }
@@ -290,12 +340,9 @@
             
             keys.sort((a, b) => a.frame - b.frame);
             
-            // Visual feedback
             const btn = document.getElementById('add-keyframe');
             btn.style.background = '#27ae60';
             setTimeout(() => btn.style.background = '', 300);
-
-            // Re-render markers so the new one appears immediately
             updateKeyframeMarkers();
         });
 
