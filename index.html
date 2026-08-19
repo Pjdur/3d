@@ -67,6 +67,28 @@
 
         .separator { width: 20px; border-left: 1px solid #555; height: 20px; margin: 0 5px; }
 
+        /* Color Swatches */
+        #swatch-container {
+            display: flex;
+            gap: 6px;
+            margin: 0 5px;
+        }
+
+        .swatch {
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            cursor: pointer;
+            border: 2px solid #222;
+            box-sizing: border-box;
+            transition: transform 0.1s;
+        }
+        
+        .swatch:hover {
+            transform: scale(1.1);
+            border-color: #fff;
+        }
+
         /* Timeline Slider & Markers */
         #timeline-wrapper {
             position: relative;
@@ -76,33 +98,9 @@
             height: 24px;
         }
 
-        input[type="range"] {
-            width: 100%;
-            cursor: pointer;
-            z-index: 2;
-            margin: 0;
-        }
-
-        #markers-container {
-            position: absolute;
-            left: 8px; 
-            right: 8px;
-            top: 50%;
-            height: 0;
-            pointer-events: none; 
-            z-index: 3;
-        }
-
-        .keyframe-marker {
-            position: absolute;
-            width: 8px;
-            height: 8px;
-            background-color: #f39c12; 
-            border: 1px solid #000;
-            transform: translate(-50%, -50%) rotate(45deg);
-            box-sizing: border-box;
-        }
-
+        input[type="range"] { width: 100%; cursor: pointer; z-index: 2; margin: 0; }
+        #markers-container { position: absolute; left: 8px; right: 8px; top: 50%; height: 0; pointer-events: none; z-index: 3; }
+        .keyframe-marker { position: absolute; width: 8px; height: 8px; background-color: #f39c12; border: 1px solid #000; transform: translate(-50%, -50%) rotate(45deg); box-sizing: border-box; }
         #time-display { font-family: monospace; width: 70px; }
     </style>
 
@@ -118,7 +116,6 @@
 <body>
 
     <div id="toolbar">
-        <!-- New Add Mesh Dropdown -->
         <select id="mesh-selector">
             <option value="cube">Cube</option>
             <option value="sphere">Sphere</option>
@@ -130,12 +127,24 @@
         <button id="add-mesh-btn">Add Mesh</button>
 
         <div class="separator"></div>
-
         <button id="mode-translate" class="active">Move</button>
         <button id="mode-rotate">Rotate</button>
         <button id="mode-scale">Scale</button>
 
-        <!-- New Export Button -->
+        <div class="separator"></div>
+        
+        <!-- Color Swatches -->
+        <div id="swatch-container">
+            <div class="swatch" style="background: #e74c3c;" data-color="#e74c3c" title="Red"></div>
+            <div class="swatch" style="background: #e67e22;" data-color="#e67e22" title="Orange"></div>
+            <div class="swatch" style="background: #f1c40f;" data-color="#f1c40f" title="Yellow"></div>
+            <div class="swatch" style="background: #2ecc71;" data-color="#2ecc71" title="Green"></div>
+            <div class="swatch" style="background: #3498db;" data-color="#3498db" title="Blue"></div>
+            <div class="swatch" style="background: #9b59b6;" data-color="#9b59b6" title="Purple"></div>
+            <div class="swatch" style="background: #ecf0f1;" data-color="#ecf0f1" title="White"></div>
+            <div class="swatch" style="background: #34495e;" data-color="#34495e" title="Dark Grey"></div>
+        </div>
+
         <button id="export-btn">⬇ Export GLB</button>
         <button id="delete-btn">Delete Selected</button>
     </div>
@@ -154,7 +163,7 @@
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { TransformControls } from 'three/addons/controls/TransformControls.js';
-        import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'; // Added Exporter
+        import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
         // --- 1. Scene Setup ---
         const scene = new THREE.Scene();
@@ -166,15 +175,20 @@
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.shadowMap.enabled = true;
+        
+        // Slightly tweak shadow map to help prevent any remaining acne
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         document.body.appendChild(renderer.domElement);
 
         const grid = new THREE.GridHelper(20, 20, 0x444444, 0x333333);
         scene.add(grid);
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
         scene.add(ambientLight);
+        
         const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
         dirLight.position.set(5, 10, 7);
         dirLight.castShadow = true;
+        dirLight.shadow.bias = -0.0005; // Helps remove shadow acne
         scene.add(dirLight);
 
         // --- 2. Controls & Selection ---
@@ -216,11 +230,18 @@
         });
 
         // --- 3. Object Management ---
-        // Added DoubleSide so planes don't disappear from behind
-        const mat = new THREE.MeshStandardMaterial({ color: 0x88ccff, roughness: 0.3, side: THREE.DoubleSide });
+        // Removed DoubleSide to fix shadow acne on 3D shapes
+        const mat = new THREE.MeshStandardMaterial({ color: 0xecf0f1, roughness: 0.3 });
 
-        function addMesh(geometry) {
-            const mesh = new THREE.Mesh(geometry, mat.clone());
+        function addMesh(geometry, isPlane = false) {
+            const meshMat = mat.clone();
+            
+            // Only apply DoubleSide if the shape is a flat plane
+            if (isPlane) {
+                meshMat.side = THREE.DoubleSide;
+            }
+            
+            const mesh = new THREE.Mesh(geometry, meshMat);
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             mesh.position.y = 1;
@@ -234,10 +255,10 @@
             updateKeyframeMarkers();
         }
 
-        // New Dropdown Logic
         document.getElementById('add-mesh-btn').addEventListener('click', () => {
             const type = document.getElementById('mesh-selector').value;
             let geo;
+            let isPlane = false;
             
             switch(type) {
                 case 'cube': geo = new THREE.BoxGeometry(1, 1, 1); break;
@@ -247,18 +268,29 @@
                 case 'torus': geo = new THREE.TorusGeometry(0.4, 0.15, 16, 50); break;
                 case 'plane': 
                     geo = new THREE.PlaneGeometry(2, 2); 
-                    // Rotate the plane to lay flat by default
                     geo.rotateX(-Math.PI / 2);
+                    isPlane = true;
                     break;
             }
-            addMesh(geo);
+            addMesh(geo, isPlane);
         });
 
-        // Export Logic
+        // Color Swatch Logic
+        document.querySelectorAll('.swatch').forEach(swatch => {
+            swatch.addEventListener('click', (e) => {
+                if (selectedObject) {
+                    const colorHex = e.target.getAttribute('data-color');
+                    selectedObject.material.color.set(colorHex);
+                } else {
+                    alert("Select a mesh first to change its color!");
+                }
+            });
+        });
+
         document.getElementById('export-btn').addEventListener('click', () => {
             const exporter = new GLTFExporter();
             exporter.parse(
-                interactableObjects, // Only export the objects we created
+                interactableObjects, 
                 function ( glb ) {
                     const blob = new Blob( [ glb ], { type: 'application/octet-stream' } );
                     const url = URL.createObjectURL( blob );
