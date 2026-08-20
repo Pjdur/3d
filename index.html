@@ -14,14 +14,14 @@
             user-select: none;
         }
         
-        /* Top Toolbar */
+        /* Compact Top Toolbar */
         #toolbar {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             background: #3a3a3a;
-            padding: 10px;
+            padding: 8px 12px;
             display: flex;
             gap: 10px;
             box-sizing: border-box;
@@ -36,14 +36,16 @@
             right: 0;
             top: 45px;
             bottom: 55px;
-            width: 180px;
-            background: rgba(45, 45, 45, 0.9);
+            width: 200px;
+            background: rgba(45, 45, 45, 0.95);
             border-left: 1px solid #1c1c1c;
-            padding: 10px;
+            padding: 12px;
             box-sizing: border-box;
             overflow-y: auto;
             z-index: 9;
             backdrop-filter: blur(4px);
+            display: flex;
+            flex-direction: column;
         }
 
         #outliner h4 {
@@ -52,6 +54,11 @@
             color: #aaa;
             text-transform: uppercase;
             letter-spacing: 1px;
+        }
+
+        #outliner-list {
+            flex-grow: 1;
+            overflow-y: auto;
         }
 
         .outliner-item {
@@ -70,6 +77,13 @@
             background: #3498db;
             color: #ffffff;
             font-weight: bold;
+        }
+
+        /* Object Inspector in Outliner */
+        #object-inspector {
+            margin-top: 10px;
+            border-top: 1px solid #444;
+            padding-top: 10px;
         }
 
         /* Bottom Timeline */
@@ -100,15 +114,6 @@
 
         button:hover, select:hover { background: #5a5a5a; }
         button.active { background: #3498db; border-color: #2980b9; }
-        
-        #export-btn { background: #27ae60; margin-left: auto; }
-        #export-btn:hover { background: #2ecc71; }
-
-        #save-btn { background: #2980b9; }
-        #save-btn:hover { background: #3498db; }
-
-        #load-btn { background: #d35400; }
-        #load-btn:hover { background: #e67e22; }
 
         #duplicate-btn { background: #8e44ad; }
         #duplicate-btn:hover { background: #9b59b6; }
@@ -116,20 +121,24 @@
         #delete-btn { background: #c0392b; }
         #delete-btn:hover { background: #e74c3c; }
 
-        .separator { width: 20px; border-left: 1px solid #555; height: 20px; margin: 0 5px; }
+        .separator { width: 1px; background: #555; height: 20px; margin: 0 4px; }
 
-        /* Color Swatches */
-        #swatch-container { display: flex; gap: 6px; margin: 0 5px; }
+        /* Color Swatches Grid */
+        #swatch-container { 
+            display: grid; 
+            grid-template-columns: repeat(4, 1fr); 
+            gap: 6px; 
+            margin-bottom: 10px; 
+        }
         .swatch {
-            width: 24px;
-            height: 24px;
+            height: 22px;
             border-radius: 4px;
             cursor: pointer;
             border: 2px solid #222;
             box-sizing: border-box;
             transition: transform 0.1s;
         }
-        .swatch:hover { transform: scale(1.1); border-color: #fff; }
+        .swatch:hover { transform: scale(1.08); border-color: #fff; }
 
         /* Timeline Slider & Markers */
         #timeline-wrapper {
@@ -158,7 +167,17 @@
 <body>
 
     <div id="toolbar">
-        <select id="mesh-selector">
+        <!-- Consolidated File Menu -->
+        <select id="file-menu">
+            <option value="" disabled selected>📁 File ▾</option>
+            <option value="save">💾 Save Scene (Ctrl+S)</option>
+            <option value="load">📂 Load Scene</option>
+            <option value="export">⬇ Export GLB</option>
+        </select>
+
+        <!-- Quick Add Menu -->
+        <select id="add-mesh-select">
+            <option value="" disabled selected>➕ Add Shape ▾</option>
             <option value="cube">Cube</option>
             <option value="sphere">Sphere</option>
             <option value="cylinder">Cylinder</option>
@@ -166,37 +185,38 @@
             <option value="torus">Torus</option>
             <option value="plane">Plane</option>
         </select>
-        <button id="add-mesh-btn">Add Mesh</button>
-
-        <div class="separator"></div>
-        <button id="mode-translate" class="active">Move</button>
-        <button id="mode-rotate">Rotate</button>
-        <button id="mode-scale">Scale</button>
 
         <div class="separator"></div>
         
-        <div id="swatch-container">
-            <div class="swatch" style="background: #e74c3c;" data-color="#e74c3c" title="Red"></div>
-            <div class="swatch" style="background: #e67e22;" data-color="#e67e22" title="Orange"></div>
-            <div class="swatch" style="background: #f1c40f;" data-color="#f1c40f" title="Yellow"></div>
-            <div class="swatch" style="background: #2ecc71;" data-color="#2ecc71" title="Green"></div>
-            <div class="swatch" style="background: #3498db;" data-color="#3498db" title="Blue"></div>
-            <div class="swatch" style="background: #9b59b6;" data-color="#9b59b6" title="Purple"></div>
-            <div class="swatch" style="background: #ecf0f1;" data-color="#ecf0f1" title="White"></div>
-            <div class="swatch" style="background: #34495e;" data-color="#34495e" title="Dark Grey"></div>
-        </div>
-
-        <button id="save-btn">💾 Save</button>
-        <button id="load-btn">📂 Load</button>
-        <button id="duplicate-btn">Duplicate</button>
-        <button id="delete-btn">Delete Selected</button>
-        <button id="export-btn">⬇ Export GLB</button>
+        <!-- Compact Tool Toggles -->
+        <button id="mode-translate" class="active" title="Move">✛ Move</button>
+        <button id="mode-rotate" title="Rotate">↻ Rotate</button>
+        <button id="mode-scale" title="Scale">⤢ Scale</button>
     </div>
 
-    <!-- Outliner Side Panel -->
+    <!-- Right Outliner & Inspector Panel -->
     <div id="outliner">
         <h4>Outliner</h4>
         <div id="outliner-list"></div>
+
+        <!-- Object Context Inspector -->
+        <div id="object-inspector" style="display: none;">
+            <h4 id="inspector-title">Properties</h4>
+            <div id="swatch-container">
+                <div class="swatch" style="background: #e74c3c;" data-color="#e74c3c" title="Red"></div>
+                <div class="swatch" style="background: #e67e22;" data-color="#e67e22" title="Orange"></div>
+                <div class="swatch" style="background: #f1c40f;" data-color="#f1c40f" title="Yellow"></div>
+                <div class="swatch" style="background: #2ecc71;" data-color="#2ecc71" title="Green"></div>
+                <div class="swatch" style="background: #3498db;" data-color="#3498db" title="Blue"></div>
+                <div class="swatch" style="background: #9b59b6;" data-color="#9b59b6" title="Purple"></div>
+                <div class="swatch" style="background: #ecf0f1;" data-color="#ecf0f1" title="White"></div>
+                <div class="swatch" style="background: #34495e;" data-color="#34495e" title="Dark Grey"></div>
+            </div>
+            <div style="display: flex; gap: 6px;">
+                <button id="duplicate-btn" style="flex: 1;" title="Shortcut: Ctrl+D">Duplicate</button>
+                <button id="delete-btn" style="flex: 1;">Delete</button>
+            </div>
+        </div>
     </div>
 
     <div id="timeline-container">
@@ -256,8 +276,8 @@
         const typeCounters = {};
 
         window.addEventListener('pointerdown', (event) => {
-            if (event.clientX > window.innerWidth - 180 && event.clientY > 45) return;
-            if (event.clientY < 50 || event.clientY > window.innerHeight - 60) return;
+            if (event.clientX > window.innerWidth - 200 && event.clientY > 45) return;
+            if (event.clientY < 45 || event.clientY > window.innerHeight - 60) return;
 
             mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
             mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -279,8 +299,10 @@
             updateOutliner();
         });
 
-        // --- 3. Outliner UI Renderer ---
+        // --- 3. Outliner & Inspector UI Renderer ---
         const outlinerList = document.getElementById('outliner-list');
+        const inspector = document.getElementById('object-inspector');
+        const inspectorTitle = document.getElementById('inspector-title');
 
         function updateOutliner() {
             outlinerList.innerHTML = '';
@@ -298,6 +320,13 @@
                 
                 outlinerList.appendChild(item);
             });
+
+            if (selectedObject) {
+                inspector.style.display = 'block';
+                inspectorTitle.innerText = selectedObject.name;
+            } else {
+                inspector.style.display = 'none';
+            }
         }
 
         // --- 4. Object Management ---
@@ -312,7 +341,7 @@
             mesh.receiveShadow = true;
             mesh.position.y = 1;
             mesh.userData.keyframes = []; 
-            mesh.userData.type = meshType; // Store type for saving/loading
+            mesh.userData.type = meshType;
             
             if (!typeCounters[typeName]) typeCounters[typeName] = 0;
             typeCounters[typeName]++;
@@ -390,7 +419,7 @@
             updateOutliner();
         }
 
-        // --- Save / Load LocalStorage Logic ---
+        // Save / Load / Export Handlers
         function saveScene() {
             const data = interactableObjects.map(obj => ({
                 name: obj.name,
@@ -408,17 +437,13 @@
             }));
 
             localStorage.setItem('web3d_editor_save', JSON.stringify(data));
-            
-            const saveBtn = document.getElementById('save-btn');
-            saveBtn.style.background = '#27ae60';
-            setTimeout(() => saveBtn.style.background = '', 500);
+            alert("Scene saved successfully!");
         }
 
         function loadScene() {
             const rawData = localStorage.getItem('web3d_editor_save');
             if (!rawData) return alert("No saved scene found in local storage!");
 
-            // Clear current objects
             if (selectedObject) transformControl.detach();
             interactableObjects.forEach(obj => scene.remove(obj));
             interactableObjects.length = 0;
@@ -450,41 +475,7 @@
             updateOutliner();
         }
 
-        document.getElementById('add-mesh-btn').addEventListener('click', () => {
-            const type = document.getElementById('mesh-selector').value;
-            const { geo, isPlane } = createGeometryForType(type);
-            const label = type.charAt(0).toUpperCase() + type.slice(1);
-            addMesh(geo, label, type, isPlane);
-        });
-
-        document.getElementById('save-btn').addEventListener('click', saveScene);
-        document.getElementById('load-btn').addEventListener('click', loadScene);
-        document.getElementById('duplicate-btn').addEventListener('click', duplicateSelected);
-
-        window.addEventListener('keydown', (e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
-                e.preventDefault();
-                duplicateSelected();
-            }
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-                e.preventDefault();
-                saveScene();
-            }
-        });
-
-        // Color Swatch Logic
-        document.querySelectorAll('.swatch').forEach(swatch => {
-            swatch.addEventListener('click', (e) => {
-                if (selectedObject) {
-                    const colorHex = e.target.getAttribute('data-color');
-                    selectedObject.material.color.set(colorHex);
-                } else {
-                    alert("Select a mesh first to change its color!");
-                }
-            });
-        });
-
-        document.getElementById('export-btn').addEventListener('click', () => {
+        function exportGLB() {
             const exporter = new GLTFExporter();
             exporter.parse(
                 interactableObjects, 
@@ -503,7 +494,26 @@
                 function ( error ) { console.error( 'Export failed:', error ); },
                 { binary: true } 
             );
+        }
+
+        // Dropdown Events
+        document.getElementById('file-menu').addEventListener('change', (e) => {
+            const val = e.target.value;
+            if (val === 'save') saveScene();
+            else if (val === 'load') loadScene();
+            else if (val === 'export') exportGLB();
+            e.target.selectedIndex = 0; // Reset menu
         });
+
+        document.getElementById('add-mesh-select').addEventListener('change', (e) => {
+            const type = e.target.value;
+            const { geo, isPlane } = createGeometryForType(type);
+            const label = type.charAt(0).toUpperCase() + type.slice(1);
+            addMesh(geo, label, type, isPlane);
+            e.target.selectedIndex = 0; // Reset menu
+        });
+
+        document.getElementById('duplicate-btn').addEventListener('click', duplicateSelected);
 
         document.getElementById('delete-btn').addEventListener('click', () => {
             if (selectedObject) {
@@ -514,6 +524,27 @@
                 updateKeyframeMarkers();
                 updateOutliner();
             }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+                e.preventDefault();
+                duplicateSelected();
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                saveScene();
+            }
+        });
+
+        // Color Swatch Logic inside Inspector
+        document.querySelectorAll('.swatch').forEach(swatch => {
+            swatch.addEventListener('click', (e) => {
+                if (selectedObject) {
+                    const colorHex = e.target.getAttribute('data-color');
+                    selectedObject.material.color.set(colorHex);
+                }
+            });
         });
 
         // --- 5. Tool Modes ---
