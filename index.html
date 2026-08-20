@@ -104,6 +104,12 @@
         #export-btn { background: #27ae60; margin-left: auto; }
         #export-btn:hover { background: #2ecc71; }
 
+        #save-btn { background: #2980b9; }
+        #save-btn:hover { background: #3498db; }
+
+        #load-btn { background: #d35400; }
+        #load-btn:hover { background: #e67e22; }
+
         #duplicate-btn { background: #8e44ad; }
         #duplicate-btn:hover { background: #9b59b6; }
 
@@ -180,9 +186,11 @@
             <div class="swatch" style="background: #34495e;" data-color="#34495e" title="Dark Grey"></div>
         </div>
 
-        <button id="export-btn">⬇ Export GLB</button>
+        <button id="save-btn">💾 Save</button>
+        <button id="load-btn">📂 Load</button>
         <button id="duplicate-btn">Duplicate</button>
         <button id="delete-btn">Delete Selected</button>
+        <button id="export-btn">⬇ Export GLB</button>
     </div>
 
     <!-- Outliner Side Panel -->
@@ -295,7 +303,7 @@
         // --- 4. Object Management ---
         const mat = new THREE.MeshStandardMaterial({ color: 0xecf0f1, roughness: 0.3 });
 
-        function addMesh(geometry, typeName, isPlane = false) {
+        function addMesh(geometry, typeName, meshType, isPlane = false) {
             const meshMat = mat.clone();
             if (isPlane) meshMat.side = THREE.DoubleSide;
             
@@ -304,6 +312,7 @@
             mesh.receiveShadow = true;
             mesh.position.y = 1;
             mesh.userData.keyframes = []; 
+            mesh.userData.type = meshType; // Store type for saving/loading
             
             if (!typeCounters[typeName]) typeCounters[typeName] = 0;
             typeCounters[typeName]++;
@@ -317,6 +326,25 @@
             
             updateKeyframeMarkers();
             updateOutliner();
+            return mesh;
+        }
+
+        function createGeometryForType(type) {
+            let geo;
+            let isPlane = false;
+            switch(type) {
+                case 'cube': geo = new THREE.BoxGeometry(1, 1, 1); break;
+                case 'sphere': geo = new THREE.SphereGeometry(0.6, 32, 32); break;
+                case 'cylinder': geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 32); break;
+                case 'cone': geo = new THREE.ConeGeometry(0.5, 1, 32); break;
+                case 'torus': geo = new THREE.TorusGeometry(0.4, 0.15, 16, 50); break;
+                case 'plane': 
+                    geo = new THREE.PlaneGeometry(2, 2); 
+                    geo.rotateX(-Math.PI / 2);
+                    isPlane = true;
+                    break;
+            }
+            return { geo, isPlane };
         }
 
         function duplicateSelected() {
@@ -340,6 +368,7 @@
             typeCounters[baseName]++;
             clone.name = `${baseName} ${typeCounters[baseName]}`;
 
+            clone.userData.type = selectedObject.userData.type;
             if (selectedObject.userData.keyframes) {
                 clone.userData.keyframes = selectedObject.userData.keyframes.map(kf => ({
                     frame: kf.frame,
@@ -361,34 +390,85 @@
             updateOutliner();
         }
 
+        // --- Save / Load LocalStorage Logic ---
+        function saveScene() {
+            const data = interactableObjects.map(obj => ({
+                name: obj.name,
+                type: obj.userData.type,
+                color: '#' + obj.material.color.getHexString(),
+                position: obj.position.toArray(),
+                rotation: obj.rotation.toArray(),
+                scale: obj.scale.toArray(),
+                keyframes: (obj.userData.keyframes || []).map(kf => ({
+                    frame: kf.frame,
+                    position: kf.position.toArray(),
+                    quaternion: kf.quaternion.toArray(),
+                    scale: kf.scale.toArray()
+                }))
+            }));
+
+            localStorage.setItem('web3d_editor_save', JSON.stringify(data));
+            
+            const saveBtn = document.getElementById('save-btn');
+            saveBtn.style.background = '#27ae60';
+            setTimeout(() => saveBtn.style.background = '', 500);
+        }
+
+        function loadScene() {
+            const rawData = localStorage.getItem('web3d_editor_save');
+            if (!rawData) return alert("No saved scene found in local storage!");
+
+            // Clear current objects
+            if (selectedObject) transformControl.detach();
+            interactableObjects.forEach(obj => scene.remove(obj));
+            interactableObjects.length = 0;
+            selectedObject = null;
+
+            const data = JSON.parse(rawData);
+
+            data.forEach(item => {
+                const { geo, isPlane } = createGeometryForType(item.type);
+                const label = item.type.charAt(0).toUpperCase() + item.type.slice(1);
+                
+                const mesh = addMesh(geo, label, item.type, isPlane);
+                mesh.name = item.name;
+                mesh.material.color.set(item.color);
+
+                mesh.position.fromArray(item.position);
+                mesh.rotation.fromArray(item.rotation);
+                mesh.scale.fromArray(item.scale);
+
+                mesh.userData.keyframes = (item.keyframes || []).map(kf => ({
+                    frame: kf.frame,
+                    position: new THREE.Vector3().fromArray(kf.position),
+                    quaternion: new THREE.Quaternion().fromArray(kf.quaternion),
+                    scale: new THREE.Vector3().fromArray(kf.scale)
+                }));
+            });
+
+            updateKeyframeMarkers();
+            updateOutliner();
+        }
+
         document.getElementById('add-mesh-btn').addEventListener('click', () => {
             const type = document.getElementById('mesh-selector').value;
-            let geo;
-            let isPlane = false;
-            
+            const { geo, isPlane } = createGeometryForType(type);
             const label = type.charAt(0).toUpperCase() + type.slice(1);
-            
-            switch(type) {
-                case 'cube': geo = new THREE.BoxGeometry(1, 1, 1); break;
-                case 'sphere': geo = new THREE.SphereGeometry(0.6, 32, 32); break;
-                case 'cylinder': geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 32); break;
-                case 'cone': geo = new THREE.ConeGeometry(0.5, 1, 32); break;
-                case 'torus': geo = new THREE.TorusGeometry(0.4, 0.15, 16, 50); break;
-                case 'plane': 
-                    geo = new THREE.PlaneGeometry(2, 2); 
-                    geo.rotateX(-Math.PI / 2);
-                    isPlane = true;
-                    break;
-            }
-            addMesh(geo, label, isPlane);
+            addMesh(geo, label, type, isPlane);
         });
 
+        document.getElementById('save-btn').addEventListener('click', saveScene);
+        document.getElementById('load-btn').addEventListener('click', loadScene);
         document.getElementById('duplicate-btn').addEventListener('click', duplicateSelected);
 
         window.addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
                 e.preventDefault();
                 duplicateSelected();
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                saveScene();
             }
         });
 
