@@ -104,6 +104,9 @@
         #export-btn { background: #27ae60; margin-left: auto; }
         #export-btn:hover { background: #2ecc71; }
 
+        #duplicate-btn { background: #8e44ad; }
+        #duplicate-btn:hover { background: #9b59b6; }
+
         #delete-btn { background: #c0392b; }
         #delete-btn:hover { background: #e74c3c; }
 
@@ -178,6 +181,7 @@
         </div>
 
         <button id="export-btn">⬇ Export GLB</button>
+        <button id="duplicate-btn">Duplicate</button>
         <button id="delete-btn">Delete Selected</button>
     </div>
 
@@ -244,7 +248,6 @@
         const typeCounters = {};
 
         window.addEventListener('pointerdown', (event) => {
-            // Don't deselect if clicking inside toolbar, outliner, or timeline
             if (event.clientX > window.innerWidth - 180 && event.clientY > 45) return;
             if (event.clientY < 50 || event.clientY > window.innerHeight - 60) return;
 
@@ -302,7 +305,6 @@
             mesh.position.y = 1;
             mesh.userData.keyframes = []; 
             
-            // Name generation (e.g. Cube 1, Cube 2)
             if (!typeCounters[typeName]) typeCounters[typeName] = 0;
             typeCounters[typeName]++;
             mesh.name = `${typeName} ${typeCounters[typeName]}`;
@@ -313,6 +315,48 @@
             selectedObject = mesh;
             transformControl.attach(mesh);
             
+            updateKeyframeMarkers();
+            updateOutliner();
+        }
+
+        function duplicateSelected() {
+            if (!selectedObject) return alert("Select an object to duplicate first!");
+
+            const cloneGeo = selectedObject.geometry.clone();
+            const cloneMat = selectedObject.material.clone();
+            const clone = new THREE.Mesh(cloneGeo, cloneMat);
+
+            clone.position.copy(selectedObject.position);
+            clone.position.x += 0.5;
+            clone.position.z += 0.5;
+            clone.quaternion.copy(selectedObject.quaternion);
+            clone.scale.copy(selectedObject.scale);
+
+            clone.castShadow = true;
+            clone.receiveShadow = true;
+
+            const baseName = selectedObject.name.split(' ')[0] || "Mesh";
+            if (!typeCounters[baseName]) typeCounters[baseName] = 0;
+            typeCounters[baseName]++;
+            clone.name = `${baseName} ${typeCounters[baseName]}`;
+
+            if (selectedObject.userData.keyframes) {
+                clone.userData.keyframes = selectedObject.userData.keyframes.map(kf => ({
+                    frame: kf.frame,
+                    position: kf.position.clone(),
+                    quaternion: kf.quaternion.clone(),
+                    scale: kf.scale.clone()
+                }));
+            } else {
+                clone.userData.keyframes = [];
+            }
+
+            scene.add(clone);
+            interactableObjects.push(clone);
+
+            selectedObject = clone;
+            transformControl.attach(clone);
+
             updateKeyframeMarkers();
             updateOutliner();
         }
@@ -337,6 +381,15 @@
                     break;
             }
             addMesh(geo, label, isPlane);
+        });
+
+        document.getElementById('duplicate-btn').addEventListener('click', duplicateSelected);
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+                e.preventDefault();
+                duplicateSelected();
+            }
         });
 
         // Color Swatch Logic
