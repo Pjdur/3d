@@ -30,6 +30,48 @@
             align-items: center;
         }
 
+        /* Right Outliner Side Panel */
+        #outliner {
+            position: absolute;
+            right: 0;
+            top: 45px;
+            bottom: 55px;
+            width: 180px;
+            background: rgba(45, 45, 45, 0.9);
+            border-left: 1px solid #1c1c1c;
+            padding: 10px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            z-index: 9;
+            backdrop-filter: blur(4px);
+        }
+
+        #outliner h4 {
+            margin: 0 0 10px 0;
+            font-size: 11px;
+            color: #aaa;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .outliner-item {
+            padding: 6px 10px;
+            background: #3e3e3e;
+            margin-bottom: 4px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            border: 1px solid transparent;
+            transition: background 0.1s;
+        }
+
+        .outliner-item:hover { background: #4f4f4f; }
+        .outliner-item.selected {
+            background: #3498db;
+            color: #ffffff;
+            font-weight: bold;
+        }
+
         /* Bottom Timeline */
         #timeline-container {
             position: absolute;
@@ -68,12 +110,7 @@
         .separator { width: 20px; border-left: 1px solid #555; height: 20px; margin: 0 5px; }
 
         /* Color Swatches */
-        #swatch-container {
-            display: flex;
-            gap: 6px;
-            margin: 0 5px;
-        }
-
+        #swatch-container { display: flex; gap: 6px; margin: 0 5px; }
         .swatch {
             width: 24px;
             height: 24px;
@@ -83,11 +120,7 @@
             box-sizing: border-box;
             transition: transform 0.1s;
         }
-        
-        .swatch:hover {
-            transform: scale(1.1);
-            border-color: #fff;
-        }
+        .swatch:hover { transform: scale(1.1); border-color: #fff; }
 
         /* Timeline Slider & Markers */
         #timeline-wrapper {
@@ -133,7 +166,6 @@
 
         <div class="separator"></div>
         
-        <!-- Color Swatches -->
         <div id="swatch-container">
             <div class="swatch" style="background: #e74c3c;" data-color="#e74c3c" title="Red"></div>
             <div class="swatch" style="background: #e67e22;" data-color="#e67e22" title="Orange"></div>
@@ -147,6 +179,12 @@
 
         <button id="export-btn">⬇ Export GLB</button>
         <button id="delete-btn">Delete Selected</button>
+    </div>
+
+    <!-- Outliner Side Panel -->
+    <div id="outliner">
+        <h4>Outliner</h4>
+        <div id="outliner-list"></div>
     </div>
 
     <div id="timeline-container">
@@ -175,8 +213,6 @@
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.shadowMap.enabled = true;
-        
-        // Slightly tweak shadow map to help prevent any remaining acne
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         document.body.appendChild(renderer.domElement);
 
@@ -188,7 +224,7 @@
         const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
         dirLight.position.set(5, 10, 7);
         dirLight.castShadow = true;
-        dirLight.shadow.bias = -0.0005; // Helps remove shadow acne
+        dirLight.shadow.bias = -0.0005; 
         scene.add(dirLight);
 
         // --- 2. Controls & Selection ---
@@ -205,8 +241,11 @@
         const mouse = new THREE.Vector2();
         const interactableObjects = []; 
         let selectedObject = null;
+        const typeCounters = {};
 
         window.addEventListener('pointerdown', (event) => {
+            // Don't deselect if clicking inside toolbar, outliner, or timeline
+            if (event.clientX > window.innerWidth - 180 && event.clientY > 45) return;
             if (event.clientY < 50 || event.clientY > window.innerHeight - 60) return;
 
             mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
@@ -219,27 +258,43 @@
                 if (transformControl.dragging) return; 
                 selectedObject = intersects[0].object;
                 transformControl.attach(selectedObject);
-                updateKeyframeMarkers(); 
             } else {
                 if (!transformControl.dragging) {
                     transformControl.detach();
                     selectedObject = null;
-                    updateKeyframeMarkers(); 
                 }
             }
+            updateKeyframeMarkers();
+            updateOutliner();
         });
 
-        // --- 3. Object Management ---
-        // Removed DoubleSide to fix shadow acne on 3D shapes
+        // --- 3. Outliner UI Renderer ---
+        const outlinerList = document.getElementById('outliner-list');
+
+        function updateOutliner() {
+            outlinerList.innerHTML = '';
+            interactableObjects.forEach(obj => {
+                const item = document.createElement('div');
+                item.className = 'outliner-item' + (obj === selectedObject ? ' selected' : '');
+                item.innerText = obj.name;
+                
+                item.addEventListener('click', () => {
+                    selectedObject = obj;
+                    transformControl.attach(selectedObject);
+                    updateKeyframeMarkers();
+                    updateOutliner();
+                });
+                
+                outlinerList.appendChild(item);
+            });
+        }
+
+        // --- 4. Object Management ---
         const mat = new THREE.MeshStandardMaterial({ color: 0xecf0f1, roughness: 0.3 });
 
-        function addMesh(geometry, isPlane = false) {
+        function addMesh(geometry, typeName, isPlane = false) {
             const meshMat = mat.clone();
-            
-            // Only apply DoubleSide if the shape is a flat plane
-            if (isPlane) {
-                meshMat.side = THREE.DoubleSide;
-            }
+            if (isPlane) meshMat.side = THREE.DoubleSide;
             
             const mesh = new THREE.Mesh(geometry, meshMat);
             mesh.castShadow = true;
@@ -247,18 +302,27 @@
             mesh.position.y = 1;
             mesh.userData.keyframes = []; 
             
+            // Name generation (e.g. Cube 1, Cube 2)
+            if (!typeCounters[typeName]) typeCounters[typeName] = 0;
+            typeCounters[typeName]++;
+            mesh.name = `${typeName} ${typeCounters[typeName]}`;
+
             scene.add(mesh);
             interactableObjects.push(mesh);
             
             selectedObject = mesh;
             transformControl.attach(mesh);
+            
             updateKeyframeMarkers();
+            updateOutliner();
         }
 
         document.getElementById('add-mesh-btn').addEventListener('click', () => {
             const type = document.getElementById('mesh-selector').value;
             let geo;
             let isPlane = false;
+            
+            const label = type.charAt(0).toUpperCase() + type.slice(1);
             
             switch(type) {
                 case 'cube': geo = new THREE.BoxGeometry(1, 1, 1); break;
@@ -272,7 +336,7 @@
                     isPlane = true;
                     break;
             }
-            addMesh(geo, isPlane);
+            addMesh(geo, label, isPlane);
         });
 
         // Color Swatch Logic
@@ -315,10 +379,11 @@
                 interactableObjects.splice(interactableObjects.indexOf(selectedObject), 1);
                 selectedObject = null;
                 updateKeyframeMarkers();
+                updateOutliner();
             }
         });
 
-        // --- 4. Tool Modes ---
+        // --- 5. Tool Modes ---
         const modeBtns = [
             { id: 'mode-translate', mode: 'translate' },
             { id: 'mode-rotate', mode: 'rotate' },
@@ -333,7 +398,7 @@
             });
         });
 
-        // --- 5. Timeline & Keyframes ---
+        // --- 6. Timeline & Keyframes ---
         const timeline = document.getElementById('timeline');
         const timeDisplay = document.getElementById('time-display');
         const markersContainer = document.getElementById('markers-container');
@@ -423,7 +488,7 @@
             });
         }
 
-        // --- 6. Render Loop ---
+        // --- 7. Render Loop ---
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
