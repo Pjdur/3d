@@ -30,6 +30,9 @@
             align-items: center;
         }
 
+        #file-menu { width: 90px; }
+        #add-mesh-select { width: 130px; }
+
         /* Right Outliner Side Panel */
         #outliner {
             position: absolute;
@@ -167,17 +170,15 @@
 <body>
 
     <div id="toolbar">
-        <!-- Consolidated File Menu -->
         <select id="file-menu">
-            <option value="" disabled selected>📁 File ▾</option>
+            <option value="" disabled selected>📁 File</option>
             <option value="save">💾 Save Scene (Ctrl+S)</option>
             <option value="load">📂 Load Scene</option>
             <option value="export">⬇ Export GLB</option>
         </select>
 
-        <!-- Quick Add Menu -->
         <select id="add-mesh-select">
-            <option value="" disabled selected>➕ Add Shape ▾</option>
+            <option value="" disabled selected>➕ Add Shape</option>
             <option value="cube">Cube</option>
             <option value="sphere">Sphere</option>
             <option value="cylinder">Cylinder</option>
@@ -188,18 +189,15 @@
 
         <div class="separator"></div>
         
-        <!-- Compact Tool Toggles -->
         <button id="mode-translate" class="active" title="Move">✛ Move</button>
         <button id="mode-rotate" title="Rotate">↻ Rotate</button>
         <button id="mode-scale" title="Scale">⤢ Scale</button>
     </div>
 
-    <!-- Right Outliner & Inspector Panel -->
     <div id="outliner">
         <h4>Outliner</h4>
         <div id="outliner-list"></div>
 
-        <!-- Object Context Inspector -->
         <div id="object-inspector" style="display: none;">
             <h4 id="inspector-title">Properties</h4>
             <div id="swatch-container">
@@ -212,6 +210,15 @@
                 <div class="swatch" style="background: #ecf0f1;" data-color="#ecf0f1" title="White"></div>
                 <div class="swatch" style="background: #34495e;" data-color="#34495e" title="Dark Grey"></div>
             </div>
+
+            <div style="margin-bottom: 10px;">
+                <label style="font-size: 10px; color: #aaa; display: block; margin-bottom: 4px;">PIVOT LOCATION</label>
+                <select id="pivot-select" style="width: 100%;">
+                    <option value="center">Center (Default)</option>
+                    <option value="bottom">Bottom / Edge</option>
+                </select>
+            </div>
+
             <div style="display: flex; gap: 6px;">
                 <button id="duplicate-btn" style="flex: 1;" title="Shortcut: Ctrl+D">Duplicate</button>
                 <button id="delete-btn" style="flex: 1;">Delete</button>
@@ -324,6 +331,7 @@
             if (selectedObject) {
                 inspector.style.display = 'block';
                 inspectorTitle.innerText = selectedObject.name;
+                document.getElementById('pivot-select').value = selectedObject.userData.pivot || 'center';
             } else {
                 inspector.style.display = 'none';
             }
@@ -342,6 +350,7 @@
             mesh.position.y = 1;
             mesh.userData.keyframes = []; 
             mesh.userData.type = meshType;
+            mesh.userData.pivot = 'center';
             
             if (!typeCounters[typeName]) typeCounters[typeName] = 0;
             typeCounters[typeName]++;
@@ -398,6 +407,7 @@
             clone.name = `${baseName} ${typeCounters[baseName]}`;
 
             clone.userData.type = selectedObject.userData.type;
+            clone.userData.pivot = selectedObject.userData.pivot || 'center';
             if (selectedObject.userData.keyframes) {
                 clone.userData.keyframes = selectedObject.userData.keyframes.map(kf => ({
                     frame: kf.frame,
@@ -419,11 +429,79 @@
             updateOutliner();
         }
 
+        // Updated World-Space Aware Dynamic Pivot Toggle Handler
+        function setMeshPivot(mesh, targetPivot) {
+            const currentPivot = mesh.userData.pivot || 'center';
+            if (targetPivot === currentPivot) return;
+
+            mesh.updateMatrixWorld(true);
+            mesh.geometry.computeBoundingBox();
+            const box = mesh.geometry.boundingBox;
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+
+            let targetLocalPivot = new THREE.Vector3().copy(center);
+
+            if (targetPivot === 'bottom') {
+                const sizeY = box.max.y - box.min.y;
+
+                if (sizeY > 0.001) {
+                    // Standard 3D Geometry: shift pivot to bottom Y surface
+                    targetLocalPivot.set(center.x, box.min.y, center.z);
+                } else {
+                    // Flat 2D Geometry: Find edge currently lowest in World Y
+                    const candidateEdges = [
+                        new THREE.Vector3(center.x, center.y, box.min.z),
+                        new THREE.Vector3(center.x, center.y, box.max.z),
+                        new THREE.Vector3(box.min.x, center.y, center.z),
+                        new THREE.Vector3(box.max.x, center.y, center.z)
+                    ];
+
+                    let lowestEdge = candidateEdges[0];
+                    let lowestWorldY = Infinity;
+
+                    candidateEdges.forEach(localPoint => {
+                        const worldPoint = localPoint.clone().applyMatrix4(mesh.matrixWorld);
+                        if (worldPoint.y < lowestWorldY) {
+                            lowestWorldY = worldPoint.y;
+                            lowestEdge = localPoint;
+                        }
+                    });
+
+                    targetLocalPivot.copy(lowestEdge);
+                }
+            }
+
+            // Determine offset vector for geometry shifting
+            const offset = new THREE.Vector3();
+            if (targetPivot === 'bottom') {
+                offset.copy(targetLocalPivot);
+            } else {
+                offset.copy(center);
+            }
+
+            // 1. Shift local geometry relative to its origin
+            mesh.geometry.translate(-offset.x, -offset.y, -offset.z);
+
+            // 2. Counter-shift mesh world position to keep the shape visual location identical
+            const worldOffset = offset.clone().applyQuaternion(mesh.quaternion);
+            mesh.position.add(worldOffset);
+
+            mesh.userData.pivot = targetPivot;
+        }
+
+        document.getElementById('pivot-select').addEventListener('change', (e) => {
+            if (selectedObject) {
+                setMeshPivot(selectedObject, e.target.value);
+            }
+        });
+
         // Save / Load / Export Handlers
         function saveScene() {
             const data = interactableObjects.map(obj => ({
                 name: obj.name,
                 type: obj.userData.type,
+                pivot: obj.userData.pivot || 'center',
                 color: '#' + obj.material.color.getHexString(),
                 position: obj.position.toArray(),
                 rotation: obj.rotation.toArray(),
@@ -462,6 +540,10 @@
                 mesh.position.fromArray(item.position);
                 mesh.rotation.fromArray(item.rotation);
                 mesh.scale.fromArray(item.scale);
+
+                if (item.pivot === 'bottom') {
+                    setMeshPivot(mesh, 'bottom');
+                }
 
                 mesh.userData.keyframes = (item.keyframes || []).map(kf => ({
                     frame: kf.frame,
@@ -502,7 +584,7 @@
             if (val === 'save') saveScene();
             else if (val === 'load') loadScene();
             else if (val === 'export') exportGLB();
-            e.target.selectedIndex = 0; // Reset menu
+            e.target.selectedIndex = 0;
         });
 
         document.getElementById('add-mesh-select').addEventListener('change', (e) => {
@@ -510,7 +592,7 @@
             const { geo, isPlane } = createGeometryForType(type);
             const label = type.charAt(0).toUpperCase() + type.slice(1);
             addMesh(geo, label, type, isPlane);
-            e.target.selectedIndex = 0; // Reset menu
+            e.target.selectedIndex = 0;
         });
 
         document.getElementById('duplicate-btn').addEventListener('click', duplicateSelected);
